@@ -124,6 +124,9 @@ else
     *) die "This setup runs on Omarchy, Ubuntu or Windows (in Git Bash), not \"${os_id:-an unknown system}\"." ;;
   esac
 fi
+# Ubuntu in WSL leaves the SSH server and Tailscale to Windows, whose network the distro shares or sits behind:
+# its own sshd can't take port 22 from Windows's, and Windows's Tailscale already carries its traffic.
+in_wsl() { [[ -n "${WSL_DISTRO_NAME:-}" ]]; }
 pkg_missing() { # pkg_missing <package>: true when the package isn't installed
   case "$DISTRO" in
     omarchy) omarchy-pkg-missing "$1" ;;
@@ -837,8 +840,8 @@ PermitRootLogin no'
 # Ubuntu calls the server ssh.service, and may start it from ssh.socket, its default.
 if [[ "$DISTRO" == omarchy ]]; then SSH_UNITS=(sshd.service); else SSH_UNITS=(ssh.service ssh.socket); fi
 ssh_running() { local u; for u in "${SSH_UNITS[@]}"; do systemctl is-enabled --quiet "$u" && systemctl is-active --quiet "$u" && return 0; done; return 1; }
-if [[ "$DISTRO" == ubuntu ]] && pkg_missing openssh-server; then pkg_add openssh-server; fi
-if [[ "$DISTRO" != windows ]] && { [[ "$(cat "$SSHD_CONF" 2>/dev/null)" != "$sshd_conf" ]] || ! ssh_running; }; then
+if [[ "$DISTRO" == ubuntu ]] && ! in_wsl && pkg_missing openssh-server; then pkg_add openssh-server; fi
+if [[ "$DISTRO" != windows ]] && ! in_wsl && { [[ "$(cat "$SSHD_CONF" 2>/dev/null)" != "$sshd_conf" ]] || ! ssh_running; }; then
   if ! have_tty && ! sudo -n true 2>/dev/null; then
     warn "The SSH server isn't set up, and that needs sudo. Run this once in a terminal."
   else
@@ -950,7 +953,7 @@ tsd_running() {
 }
 # AIBRAIN_TEST_KEEP_TAILSCALE=1 leaves the system's Tailscale alone. The tests set it on their host, which
 # they run as another computer, so its settings would change the host's.
-if [[ "${AIBRAIN_TEST_KEEP_TAILSCALE:-}" == 1 ]]; then
+if [[ "${AIBRAIN_TEST_KEEP_TAILSCALE:-}" == 1 ]] || in_wsl; then
   :
 elif [[ "$DISTRO" == windows && -n "$TS_SHARE_LAN" ]]; then
   warn "TS_SHARE_LAN isn't supported on Windows yet, so Tailscale is left as it is."

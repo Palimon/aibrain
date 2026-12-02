@@ -3,7 +3,7 @@
 # home. Each scenario runs the script twice and checks the second run changes nothing.
 # Needs the aiagent token: the saved ~/.config/op/aiagent-token, as bootstrap itself prefers it, else
 # OP_SERVICE_ACCOUNT_TOKEN (a long-lived shell can hold a token rotated since). Tests the last commit in this checkout.
-# Usage: tests/bootstrap-test.sh fresh|bashrc-migrate|no-personal|migrate|projects-junk|full|unknown-key-binding|picks|computers|worktrees|ubuntu|ubuntu-claude|all
+# Usage: tests/bootstrap-test.sh fresh|bashrc-migrate|no-personal|migrate|projects-junk|full|unknown-key-binding|picks|computers|worktrees|ubuntu|ubuntu-claude|ubuntu-wsl|all
 #
 # Each home gets a personal layer cloned from a fixture made from personal.example, except in
 # no-personal (none, so the script makes one) and full, which clones a copy of your own personal layer
@@ -305,8 +305,8 @@ usnap() { # the container's state: the user's files and links, and the system's 
     echo "tailscale: $(tailscale status | jq -r .BackendState)"
     echo "tailscale prefs: $(tailscale debug prefs | jq -r "[.OperatorUser, .RouteAll, ((.AdvertiseRoutes // []) | join(\",\")), .Hostname] | map(tostring) | join(\"|\")")"'
 }
-ucheck_twice() { # ucheck_twice <snap file prefix>: run the checkout's copy again and compare
-  usnap > "$1.snap1"; echo "--- run 2 (checkout)"; urun 0 /home/user/Projects/aibrain/bootstrap.sh | grep -v '^==>'; usnap > "$1.snap2"
+ucheck_twice() { # ucheck_twice <snap file prefix> [VAR=value...]: run the checkout's copy again and compare
+  usnap > "$1.snap1"; echo "--- run 2 (checkout)"; urun 0 /home/user/Projects/aibrain/bootstrap.sh "${@:2}" | grep -v '^==>'; usnap > "$1.snap2"
   if diff "$1.snap1" "$1.snap2"; then echo "IDEMPOTENT: yes"; else echo "IDEMPOTENT: NO"; rc=1; fi
 }
 
@@ -317,7 +317,7 @@ fi
 if [[ "${1:-}" == all ]]; then
   HOST_BEFORE="$(host_state)"; rc=0
   echo "######## labels"; python3 -I "$SRC/tests/labels-test.py" || rc=1
-  for s in fresh bashrc-migrate no-personal migrate projects-junk full unknown-key-binding picks computers worktrees ubuntu ubuntu-claude; do
+  for s in fresh bashrc-migrate no-personal migrate projects-junk full unknown-key-binding picks computers worktrees ubuntu ubuntu-claude ubuntu-wsl; do
     echo "######## $s"; "$0" "$s" || rc=1
   done
   echo "######## all"; host_check || rc=1; exit "$rc"
@@ -568,5 +568,20 @@ ubuntu-claude)
     echo "UBUNTU_TO_CODEX_ONLY: NO"; cat "$U.codex.snap2"
   fi
   ;;
-*) echo "Usage: $0 fresh|bashrc-migrate|no-personal|migrate|projects-junk|full|unknown-key-binding|picks|computers|worktrees|ubuntu|ubuntu-claude|all" >&2; rc=1; exit 2 ;;
+ubuntu-wsl)
+  # Ubuntu in WSL (WSL_DISTRO_NAME set): Windows runs the SSH server and Tailscale, so the distro gets neither
+  ubuntu_start ubuntu-wsl; U="$ROOT/ubuntu-wsl"; W=(AIBRAIN_COMPUTER=ubuntu-box WSL_DISTRO_NAME=Ubuntu-test)
+  echo "--- run 1 (pasted, agent token, in WSL)"; urun 1 /fixtures/pasted.sh "${W[@]}" | grep -v '^==>'
+  ucheck_twice "$U" "${W[@]}"; s="$(cat "$U.snap2")"
+  log="$("${DOCKER[@]}" exec "$CT" cat /var/lib/tailscale-stub/log 2>/dev/null)"
+  if [[ "$s" == *"computer: ubuntu-box"* && "$s" == *"commands: op gh codex mise python3 jq "* &&
+        "$s" != *"openssh-server installed"* && "$s" != *"tailscale installed"* &&
+        ! "$s" =~ ssh\.(service|socket):\ enabled && "$s" != *"  /etc/ssh/sshd_config.d/50-aibrain.conf"* &&
+        "$s" == *"tailscale prefs: |true||old-name"* && -z "$log" ]]; then
+    echo "UBUNTU_WSL: yes"
+  else
+    echo "UBUNTU_WSL: NO"; rc=1; echo "tailscale calls: $log"; cat "$U.snap2"
+  fi
+  ;;
+*) echo "Usage: $0 fresh|bashrc-migrate|no-personal|migrate|projects-junk|full|unknown-key-binding|picks|computers|worktrees|ubuntu|ubuntu-claude|ubuntu-wsl|all" >&2; rc=1; exit 2 ;;
 esac

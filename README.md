@@ -61,6 +61,7 @@ The same script runs on Ubuntu; 24.04 is the version the tests cover. The differ
 - **Packages come from apt.** Ubuntu's own repos supply the basics Omarchy ships with (curl, gpg, git, jq, Python), and the vendors' apt repos supply the 1Password CLI, mise and Tailscale. Codex comes through mise; Omarchy installs it itself.
 - **There's no desktop,** so the Omarchy pieces are left out: the Hyprland keys, Taildrop receiving, the bar widget and the web app. A `.bashrc` block puts mise's tools and `~/.local/bin` on the PATH, which Omarchy does by itself.
 - **The SSH server** is Ubuntu's `ssh.service`, or `ssh.socket` when that starts it, as on a fresh 24.04. Nothing sets up a firewall.
+- **In WSL** (`WSL_DISTRO_NAME` is set), the SSH server and Tailscale are left to Windows, whose network the distro shares or sits behind: a distro's own sshd can't take port 22 from Windows's, and Windows's Tailscale already carries the distro's traffic. An SSH server or Tailscale already in the distro stays as it is.
 
 For a server, give the computer `HEADLESS=1`, and `CODEX_ONLY=1` when Codex is its only agent tool (see "Computers").
 
